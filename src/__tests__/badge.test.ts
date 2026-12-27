@@ -154,6 +154,25 @@ describe("GET /api/v1/agents/:id/badge", () => {
     expect(body).toContain("<svg");
   });
 
+  it.each(["-1", "9".repeat(400)])("returns 400 SVG (not 500/503) for out-of-range agent ID %s", async (id) => {
+    mockRegistry(new Error("must not be called"));
+    const res = await getBadge(`/agents/${id}/badge`);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<svg");
+    expect(fetch).not.toHaveBeenCalled(); // never reaches the registry fallback
+  });
+
+  it("sends CSP and nosniff headers, and the SVG has no script or event handlers", async () => {
+    for (const style of ["standard", "pill", "card"]) {
+      const res = await getBadge(`/agents/1/badge?style=${style}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'");
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      const body = await res.text();
+      expect(body).not.toMatch(/<script|onclick=|clipboard/i);
+    }
+  });
+
   it("returns 400 SVG for invalid style param", async () => {
     const res = await getBadge("/agents/1/badge?style=unknown");
     expect(res.status).toBe(400);

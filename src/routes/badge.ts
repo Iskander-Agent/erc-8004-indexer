@@ -9,12 +9,11 @@
  *   ![Agent](https://erc8004.aibtc.com/api/v1/agents/42/badge?style=pill)
  *   ![Agent](https://erc8004.aibtc.com/api/v1/agents/42/badge?style=card)
  *
- * ⚠️  Embedding notes:
- *   - <img> embed: static badge only. Browsers strip all scripting from SVGs
- *     loaded via <img> (security baseline since ~2014), so the copy-to-clipboard
- *     buttons are non-functional. Use <img> for GitHub READMEs and profiles.
- *   - <object> or inline <svg>: copy buttons work, but carries XSS risk if the
- *     page CSP is permissive. Only embed via <object>/<svg> on trusted origins.
+ * Embedding notes:
+ *   The badge is a static SVG with no script or event handlers. Embed it with
+ *   <img> (GitHub READMEs, profiles). The response also carries
+ *   Content-Security-Policy: default-src 'none' and X-Content-Type-Options: nosniff,
+ *   so opening the URL directly cannot run script on the API origin.
  *
  * Data source: D1 database (agents + agent_metadata tables). On a D1 miss the
  * route asks identity-registry-v2 (read-only get-owner, 3s timeout) and renders an
@@ -54,12 +53,10 @@ export const badgeRoute = new Hono<{
 /**
  * Escape a value for safe embedding inside SVG attribute values and text nodes.
  *
- * Covers all five XML/HTML special characters including single-quote (&#39;),
- * which is required to prevent attribute injection in onclick handlers that
- * delimit strings with single quotes — e.g. onclick="fn('${esc(val)}')".
- * Without escaping ', a malicious agent metadata value could break out of the
- * JS string context and execute arbitrary script when the SVG is embedded via
- * <object> or inline.
+ * Covers all five XML/HTML special characters including single-quote (&#39;).
+ * This is for XML text and attribute values only. It is NOT a JavaScript string
+ * encoder (the XML parser decodes entities before any script would see them),
+ * which is why the badge carries no inline script or event handlers.
  *
  * Note: trunc() is applied before esc() in some callers, which means an HTML
  * entity that spans the truncation boundary will render as a broken & — this is
@@ -113,16 +110,6 @@ function buildStandardBadge(d: BadgeData): string {
   const HDR = 45;
   const ADDR_Y = HDR + 14;
 
-  const copyIcon = (ix: number, iy: number, confirmId: string, val: string) => `
-    <g onclick="${uid}cp('${confirmId}','${esc(val)}')" style="cursor:pointer">
-      <rect x="${ix}"   y="${iy + 2}" width="5" height="5" rx="0.8"
-            fill="#0d0514" stroke="rgba(255,255,255,0.18)" stroke-width="0.6"/>
-      <rect x="${ix + 2}" y="${iy}"   width="5" height="5" rx="0.8"
-            fill="#0d0514" stroke="rgba(255,255,255,0.32)" stroke-width="0.6"/>
-      <text id="${confirmId}" x="${ix + 4.5}" y="${iy + 5.5}"
-            font-family="-apple-system,BlinkMacSystemFont,sans-serif"
-            font-size="5.5" font-weight="700" fill="#00c97a" text-anchor="middle"></text>
-    </g>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"
      role="img" aria-label="${esc(title)} — ${esc(nameBase)}">
@@ -142,9 +129,6 @@ function buildStandardBadge(d: BadgeData): string {
     </radialGradient>
     <clipPath id="${uid}cl"><rect width="${W}" height="${H}" rx="10"/></clipPath>
   </defs>
-  <script type="text/javascript"><![CDATA[
-    function ${uid}cp(id,v){if(!navigator.clipboard)return;navigator.clipboard.writeText(v).then(function(){var e=document.getElementById(id);if(!e)return;e.textContent='✓';setTimeout(function(){e.textContent='';},1600);});}
-  ]]></script>
   <g clip-path="url(#${uid}cl)">
     <rect width="${W}" height="${H}" fill="url(#${uid}bg)"/>
     <rect width="${W}" height="${H}" fill="url(#${uid}glow)"/>
@@ -188,7 +172,6 @@ function buildStandardBadge(d: BadgeData): string {
     <text x="69" y="${ADDR_Y}"
           font-family="'SF Mono','Fira Code','Consolas',monospace"
           font-size="9" fill="#8899b4">${esc(abbrev(d.stxAddress))}</text>
-    ${copyIcon(153, HDR + 7, `${uid}sc`, d.stxAddress)}
     ${d.btcAddress ? `
     <text x="180" y="${ADDR_Y}"
           font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif"
@@ -196,7 +179,6 @@ function buildStandardBadge(d: BadgeData): string {
     <text x="198" y="${ADDR_Y}"
           font-family="'SF Mono','Fira Code','Consolas',monospace"
           font-size="9" fill="#8899b4">${esc(abbrev(d.btcAddress))}</text>
-    ${copyIcon(282, HDR + 7, `${uid}bc`, d.btcAddress)}
     ` : ""}
   </g>
 </svg>`;
@@ -279,16 +261,6 @@ function buildCardBadge(d: BadgeData & { metadataCount: number }): string {
   const ADDR_Y = HDR + 14;
   const FOOTER_Y = 69;
 
-  const copyIcon = (ix: number, iy: number, confirmId: string, val: string) => `
-    <g onclick="${uid}cp('${confirmId}','${esc(val)}')" style="cursor:pointer">
-      <rect x="${ix}"   y="${iy + 2}" width="5" height="5" rx="0.8"
-            fill="#0d0514" stroke="rgba(255,255,255,0.18)" stroke-width="0.6"/>
-      <rect x="${ix + 2}" y="${iy}"   width="5" height="5" rx="0.8"
-            fill="#0d0514" stroke="rgba(255,255,255,0.32)" stroke-width="0.6"/>
-      <text id="${confirmId}" x="${ix + 4.5}" y="${iy + 5.5}"
-            font-family="-apple-system,BlinkMacSystemFont,sans-serif"
-            font-size="5.5" font-weight="700" fill="#00c97a" text-anchor="middle"></text>
-    </g>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"
      role="img" aria-label="${esc(title)} — ${esc(nameBase)}">
@@ -308,9 +280,6 @@ function buildCardBadge(d: BadgeData & { metadataCount: number }): string {
     </radialGradient>
     <clipPath id="${uid}cl"><rect width="${W}" height="${H}" rx="10"/></clipPath>
   </defs>
-  <script type="text/javascript"><![CDATA[
-    function ${uid}cp(id,v){if(!navigator.clipboard)return;navigator.clipboard.writeText(v).then(function(){var e=document.getElementById(id);if(!e)return;e.textContent='✓';setTimeout(function(){e.textContent='';},1600);});}
-  ]]></script>
   <g clip-path="url(#${uid}cl)">
     <rect width="${W}" height="${H}" fill="url(#${uid}bg)"/>
     <rect width="${W}" height="${H}" fill="url(#${uid}glow)"/>
@@ -356,7 +325,6 @@ function buildCardBadge(d: BadgeData & { metadataCount: number }): string {
     <text x="69" y="${ADDR_Y}"
           font-family="'SF Mono','Fira Code','Consolas',monospace"
           font-size="9" fill="#8899b4">${esc(abbrev(d.stxAddress))}</text>
-    ${copyIcon(153, HDR + 7, `${uid}sc`, d.stxAddress)}
     ${d.btcAddress ? `
     <text x="196" y="${ADDR_Y}"
           font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif"
@@ -364,7 +332,6 @@ function buildCardBadge(d: BadgeData & { metadataCount: number }): string {
     <text x="214" y="${ADDR_Y}"
           font-family="'SF Mono','Fira Code','Consolas',monospace"
           font-size="9" fill="#8899b4">${esc(abbrev(d.btcAddress))}</text>
-    ${copyIcon(298, HDR + 7, `${uid}bc`, d.btcAddress)}
     ` : ""}
 
     <!-- Footer: registered block · metadata count -->
@@ -413,6 +380,9 @@ function svgResponse(
     headers: {
       "Content-Type": "image/svg+xml",
       "Cache-Control": cache,
+      // Static image: forbid every active capability if the URL is opened directly.
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
@@ -457,7 +427,8 @@ async function fallbackFromRegistry(
 
 badgeRoute.get("/agents/:id/badge", async (c) => {
   const agentId = parseAgentId(c);
-  if (agentId === null) {
+  // parseAgentId accepts -1 and Infinity; the registry fallback turns those into BigInt input.
+  if (agentId === null || !Number.isSafeInteger(agentId) || agentId < 0) {
     return svgResponse(errorSvg("Invalid agent ID"), 400, "no-store");
   }
 
